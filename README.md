@@ -1,4 +1,4 @@
-![A person speaks to a listening companion bear as sound waves become colorful emotional signals and an evidence graph.](docs/images/emotional-interaction-banner.jpg)
+![A person speaks to a listening companion bear as sound waves become colorful emotional signals and an evidence graph.](docs/images/aaeie-banner.jpg)
 
 # AAEIE: Aeon Animals Emotional Interaction Engine
 
