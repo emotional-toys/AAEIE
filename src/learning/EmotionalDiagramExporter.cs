@@ -1,6 +1,6 @@
-//
-// This autonomous intelligent system software is the property of Cartheur Research B.V. Copyright 2018 - 2026, all rights reserved.
-//
+// Copyright (c) 2018-2026 Cartheur Research B.V.
+// SPDX-License-Identifier: GPL-3.0-only
+
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -31,7 +31,7 @@ namespace Cartheur.Interactive.Henry
                 Directory.CreateDirectory(root);
 
                 var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-                bundleDirectory = Path.Combine(root, "emotion-evidence-" + stamp);
+                bundleDirectory = Path.Combine(root, "emotion-evidence-" + stamp + "-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(bundleDirectory);
 
                 var jsonPath = Path.Combine(bundleDirectory, "evidence.json");
@@ -42,7 +42,7 @@ namespace Cartheur.Interactive.Henry
                 var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
                 File.WriteAllText(jsonPath, json, Encoding.UTF8);
                 File.WriteAllText(csvPath, BuildCsv(snapshot), Encoding.UTF8);
-                File.WriteAllText(svgPath, BuildSvg(snapshot), Encoding.UTF8);
+                File.WriteAllText(svgPath, BuildObservationDiagram(snapshot), Encoding.UTF8);
 
                 var manifest = new
                 {
@@ -70,19 +70,47 @@ namespace Cartheur.Interactive.Henry
         private static string BuildCsv(EmotionalLearningSnapshot snapshot)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("timestamp_utc,user_emotion,confidence,engagement,action,reward,input_length,output_length");
+            sb.AppendLine("timestamp_utc,user_emotion,confidence,engagement,action,reward,input_length,output_length,source,action_applied");
             foreach (var turn in snapshot.Turns)
             {
                 sb.Append(turn.TimestampUtc.ToString("O", CultureInfo.InvariantCulture)).Append(',')
                   .Append(Escape(turn.UserEmotion)).Append(',')
-                  .Append(turn.Confidence.ToString("0.000", CultureInfo.InvariantCulture)).Append(',')
-                  .Append(turn.EngagementScore.ToString("0.000", CultureInfo.InvariantCulture)).Append(',')
+                  .Append(turn.Confidence?.ToString("0.000", CultureInfo.InvariantCulture) ?? "").Append(',')
+                  .Append(turn.EngagementScore?.ToString("0.000", CultureInfo.InvariantCulture) ?? "").Append(',')
                   .Append(Escape(turn.Action)).Append(',')
-                  .Append(turn.Reward.ToString("0.000", CultureInfo.InvariantCulture)).Append(',')
+                  .Append(turn.Reward?.ToString("0.000", CultureInfo.InvariantCulture) ?? "").Append(',')
                   .Append(turn.UserInputLength.ToString(CultureInfo.InvariantCulture)).Append(',')
-                  .Append(turn.OutputLength.ToString(CultureInfo.InvariantCulture))
+                  .Append(turn.OutputLength.ToString(CultureInfo.InvariantCulture)).Append(',')
+                  .Append(Escape(turn.Source)).Append(',')
+                  .Append(turn.ActionApplied ? "true" : "false")
                   .AppendLine();
             }
+            return sb.ToString();
+        }
+
+        private static string BuildObservationDiagram(EmotionalLearningSnapshot snapshot)
+        {
+            var height = 125 + snapshot.Turns.Count * 32;
+            var sb = new StringBuilder();
+            sb.AppendLine($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1100\" height=\"{height}\" viewBox=\"0 0 1100 {height}\">");
+            sb.AppendLine("<rect width=\"100%\" height=\"100%\" fill=\"#f7f8fb\"/>");
+            sb.AppendLine("<text x=\"24\" y=\"32\" font-family=\"Arial\" font-size=\"22\">Observation timeline</text>");
+            sb.AppendLine("<text x=\"24\" y=\"56\" font-family=\"Arial\" font-size=\"13\">Estimates only; rewards refer to the preceding confirmed action and do not establish cause.</text>");
+            sb.AppendLine("<text x=\"24\" y=\"90\" font-family=\"Arial\" font-size=\"14\" font-weight=\"bold\">Time (UTC)                     Source              Label              Confidence              Suggested action              Reward</text>");
+            var y = 116;
+            foreach (var turn in snapshot.Turns)
+            {
+                var confidence = turn.Confidence?.ToString("0.000", CultureInfo.InvariantCulture) ?? "unavailable";
+                var reward = turn.Reward?.ToString("0.000", CultureInfo.InvariantCulture) ?? "not applied";
+                sb.AppendLine($"<text x=\"24\" y=\"{y}\" font-family=\"monospace\" font-size=\"13\">{EscapeXml(turn.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture))}</text>");
+                sb.AppendLine($"<text x=\"230\" y=\"{y}\" font-family=\"Arial\" font-size=\"13\">{EscapeXml(turn.Source ?? "unknown")}</text>");
+                sb.AppendLine($"<text x=\"340\" y=\"{y}\" font-family=\"Arial\" font-size=\"13\">{EscapeXml(turn.UserEmotion)}</text>");
+                sb.AppendLine($"<text x=\"470\" y=\"{y}\" font-family=\"Arial\" font-size=\"13\">{confidence}</text>");
+                sb.AppendLine($"<text x=\"650\" y=\"{y}\" font-family=\"Arial\" font-size=\"13\">{EscapeXml(turn.Action)} ({(turn.ActionApplied ? "applied" : "suggested")})</text>");
+                sb.AppendLine($"<text x=\"810\" y=\"{y}\" font-family=\"Arial\" font-size=\"13\">{reward}</text>");
+                y += 32;
+            }
+            sb.AppendLine("</svg>");
             return sb.ToString();
         }
 
@@ -340,7 +368,7 @@ namespace Cartheur.Interactive.Henry
             var gains = new List<double>(length);
             for (var i = 0; i < length; i++)
             {
-                rewards.Add(snapshot.Turns[i].Reward);
+                rewards.Add(snapshot.Turns[i].Reward.GetValueOrDefault());
                 gains.Add(valences[i + 1] - valences[i]);
             }
 

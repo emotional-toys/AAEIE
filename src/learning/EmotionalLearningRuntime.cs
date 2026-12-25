@@ -1,6 +1,6 @@
-//
-// This autonomous intelligent system software is the property of Cartheur Research B.V. Copyright 2018 - 2026, all rights reserved.
-//
+// Copyright (c) 2018-2026 Cartheur Research B.V.
+// SPDX-License-Identifier: GPL-3.0-only
+
 using System;
 using System.Collections.Generic;
 
@@ -20,6 +20,8 @@ namespace Cartheur.Interactive.Henry
         private EmotionalLearningProfile _profile;
         private string _lastObservedEmotion = "Neutral";
         private string _pendingAction = string.Empty;
+        private string _lastSource = string.Empty;
+        private bool _lastEligible;
 
         public EmotionalLearningRuntime(EmotionalLearningProfile profile)
         {
@@ -29,7 +31,16 @@ namespace Cartheur.Interactive.Henry
 
         public EmotionalLearningProfile Profile => _profile;
 
-        public EmotionalTurnDecision StartTurn(EmotionalObservation observation)
+        public void RestorePending(EmotionalTurnRecord turn)
+        {
+            if (turn == null) throw new ArgumentNullException(nameof(turn));
+            _pendingAction = turn.Action;
+            _lastObservedEmotion = turn.UserEmotion;
+            _lastSource = turn.Source;
+            _lastEligible = IsEligible(new EmotionalObservation { Emotion = turn.UserEmotion, Source = turn.Source, Confidence = turn.Confidence, EngagementScore = turn.EngagementScore });
+        }
+
+        public EmotionalTurnDecision StartTurn(EmotionalObservation observation, bool previousActionApplied = false)
         {
             var decision = new EmotionalTurnDecision { Action = "neutral" };
             if (observation == null)
@@ -37,9 +48,11 @@ namespace Cartheur.Interactive.Henry
                 return decision;
             }
 
-            if (!string.IsNullOrWhiteSpace(_pendingAction))
+            var eligible = IsEligible(observation);
+            if (previousActionApplied && !string.IsNullOrWhiteSpace(_pendingAction) && _lastEligible && eligible &&
+                string.Equals(_lastSource, observation.Source, StringComparison.OrdinalIgnoreCase))
             {
-                var reward = ComputeReward(_lastObservedEmotion, observation.Emotion, observation.Confidence, observation.EngagementScore);
+                var reward = ComputeReward(_lastObservedEmotion, observation.Emotion, observation.Confidence.Value, observation.EngagementScore.Value);
                 var alpha = Math.Clamp(_profile.Alpha, 0.05, 0.95);
                 var previous = _profile.ActionValues.TryGetValue(_pendingAction, out var value) ? value : 0.0;
                 _profile.ActionValues[_pendingAction] = previous + alpha * (reward - previous);
@@ -53,6 +66,8 @@ namespace Cartheur.Interactive.Henry
             var nextAction = SelectAction(observation);
             _pendingAction = nextAction;
             _lastObservedEmotion = observation.Emotion;
+            _lastSource = observation.Source;
+            _lastEligible = eligible;
             decision.Action = nextAction;
             return decision;
         }
@@ -87,7 +102,7 @@ namespace Cartheur.Interactive.Henry
             return baseOutput;
         }
 
-        public void RecordTurn(EmotionalObservation observation, string action, string output)
+        public void RecordTurn(EmotionalObservation observation, string action, string output, double? reward = null)
         {
             if (observation == null)
             {
@@ -98,10 +113,11 @@ namespace Cartheur.Interactive.Henry
             {
                 TimestampUtc = observation.TimestampUtc,
                 UserEmotion = observation.Emotion,
+                Source = observation.Source,
                 Confidence = observation.Confidence,
                 EngagementScore = observation.EngagementScore,
                 Action = string.IsNullOrWhiteSpace(action) ? "neutral" : action,
-                Reward = _profile.LastReward,
+                Reward = reward,
                 UserInputLength = (observation.UserInput ?? string.Empty).Length,
                 OutputLength = (output ?? string.Empty).Length
             });
@@ -122,6 +138,8 @@ namespace Cartheur.Interactive.Henry
             EnsureActionValues(resetValues: true);
             _pendingAction = string.Empty;
             _lastObservedEmotion = "Neutral";
+            _lastSource = string.Empty;
+            _lastEligible = false;
         }
 
         public EmotionalLearningSnapshot BuildSnapshot(string userName, string personality)
@@ -154,8 +172,7 @@ namespace Cartheur.Interactive.Henry
 
         private string SelectAction(EmotionalObservation observation)
         {
-            var confidence = Math.Clamp(observation.Confidence, 0.0, 1.0);
-            if (confidence < _profile.MinConfidence)
+            if (!IsEligible(observation))
             {
                 return "neutral";
             }
@@ -188,6 +205,16 @@ namespace Cartheur.Interactive.Henry
                 }
             }
             return bestAction;
+        }
+
+        private bool IsEligible(EmotionalObservation observation)
+        {
+            return observation.Confidence.HasValue && double.IsFinite(observation.Confidence.Value) &&
+                observation.EngagementScore.HasValue && double.IsFinite(observation.EngagementScore.Value) &&
+                observation.Confidence.Value >= _profile.MinConfidence && observation.Confidence.Value <= 1.0 &&
+                (string.Equals(observation.Emotion, "happy", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(observation.Emotion, "sad", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(observation.Emotion, "neutral", StringComparison.OrdinalIgnoreCase));
         }
 
         private static double ComputeReward(string previousEmotion, string currentEmotion, double confidence, double engagementScore)

@@ -1,3 +1,6 @@
+// Copyright (c) 2018-2026 Cartheur Research B.V.
+// SPDX-License-Identifier: GPL-3.0-only
+
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -31,16 +34,23 @@ namespace Cartheur.Presents.Emotion
                 throw new DirectoryNotFoundException($"The directory {directoryPath} does not exist.");
             }
 
+            LoadFiles(Directory.GetFiles(directoryPath, "*.wav", SearchOption.AllDirectories));
+        }
+
+        /// <summary>Loads an explicit training set, allowing speaker-disjoint evaluation.</summary>
+        public void LoadFiles(IEnumerable<string> files)
+        {
+            if (files == null) throw new ArgumentNullException(nameof(files));
             audioFiles.Clear();
             emotionLabels.Clear();
             trainingSamples.Clear();
             featureMeans = Array.Empty<double>();
             featureStdDevs = Array.Empty<double>();
 
-            audioFiles.AddRange(Directory.GetFiles(directoryPath, "*.wav", SearchOption.AllDirectories));
+            audioFiles.AddRange(files.Distinct(StringComparer.OrdinalIgnoreCase));
             if (audioFiles.Count == 0)
             {
-                throw new InvalidOperationException($"No wav files were found in {directoryPath}.");
+                throw new InvalidOperationException("No wav files were provided for training.");
             }
 
             LoadEmotionLabels();

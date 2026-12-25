@@ -1,11 +1,17 @@
+// Copyright (c) 2018-2026 Cartheur Research B.V.
+// SPDX-License-Identifier: GPL-3.0-only
+
 using System.Diagnostics;
 using System.Globalization;
 using Cartheur.Presents.Emotion;
+using AAEIE;
 
 try
 {
     string? input = null;
     string? trainingDirectory = null;
+    string? evidenceDirectory = null;
+    string? sessionFile = null;
     var seconds = 2;
     for (var i = 0; i < args.Length; i++)
     {
@@ -20,11 +26,13 @@ try
         {
             case "--help":
             case "-h":
-                Console.WriteLine("Usage: dotnet run --project voice-cli/VoiceDetector.csproj -- --train-dir <directory> [--input-file <wav> | --record-seconds <seconds>]");
+                Console.WriteLine("Usage: dotnet run --project voice-cli/VoiceDetector.csproj -- --train-dir <directory> [--input-file <wav> | --record-seconds <seconds>] [--evidence-dir <directory>] [--session-file <path>]");
                 Console.WriteLine("Omit --input-file to record from a Linux microphone with arecord (default: 2 seconds).");
                 return 0;
             case "--train-dir": trainingDirectory = Path.GetFullPath(Value()); break;
             case "--input-file": input = Path.GetFullPath(Value()); break;
+            case "--evidence-dir": evidenceDirectory = Path.GetFullPath(Value()); break;
+            case "--session-file": sessionFile = Path.GetFullPath(Value()); break;
             case "--record-seconds":
                 if (!int.TryParse(Value(), NumberStyles.Integer, CultureInfo.InvariantCulture, out seconds) || seconds <= 0)
                     throw new ArgumentException("--record-seconds must be a positive integer.");
@@ -39,6 +47,8 @@ try
         throw new DirectoryNotFoundException($"Training directory not found: {trainingDirectory}");
     if (input is not null && !File.Exists(input))
         throw new FileNotFoundException($"Input audio file not found: {input}");
+
+    var session = sessionFile is not null && File.Exists(sessionFile) ? EmotionSession.Load(sessionFile) : new EmotionSession();
 
     Console.WriteLine($"Training data: {trainingDirectory}");
     var classifier = new Classifier();
@@ -63,7 +73,19 @@ try
         }
 
         Console.WriteLine($"Input audio : {input}");
-        Console.WriteLine($"Predicted emotion: {classifier.PredictEmotion(input)}");
+        var label = classifier.PredictEmotion(input);
+        Console.WriteLine($"Predicted emotion: {label}");
+        if (evidenceDirectory is not null || sessionFile is not null)
+        {
+            var action = session.ObserveVoice(label);
+            Console.WriteLine($"Suggested action: {action} (not executed)");
+            if (sessionFile is not null)
+            {
+                session.Save(sessionFile);
+                Console.WriteLine($"Session saved: {sessionFile}");
+            }
+            if (evidenceDirectory is not null) Console.WriteLine($"Evidence bundle: {session.Export(evidenceDirectory)}");
+        }
         return 0;
     }
     finally

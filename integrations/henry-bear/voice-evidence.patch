@@ -1,0 +1,133 @@
+diff --git a/interactive-toys/Program.cs b/interactive-toys/Program.cs
+index a14d43c..a71a98a 100644
+--- a/interactive-toys/Program.cs
++++ b/interactive-toys/Program.cs
+@@ -1,6 +1,9 @@
+ ﻿//
+ // This autonomous intelligent system software is the property of Cartheur Research B.V. Copyright 2018 - 2026, all rights reserved.
+ //
++#if AAEIE_INTEGRATION
++extern alias Aaeie;
++#endif
+ using System;
+ using System.Collections.Generic;
+ using System.Device.I2c;
+@@ -688,13 +691,16 @@ namespace Cartheur.Interactive.Henry
+                 {
+                     try
+                     {
+-                        Console.WriteLine("Detected emotion: " + DetectEmotionWithIntegratedRuntime(recordingPath));
++                        var voiceLabel = DetectEmotionWithIntegratedRuntime(recordingPath);
++                        Console.WriteLine("Detected emotion: " + voiceLabel);
++                        RecordAaeieVoiceObservation(voiceLabel);
+                     }
+                     catch (Exception ex)
+                     {
+                         Logging.WriteLog("Integrated voice emotion runtime failed: " + ex.Message + ". Falling back to legacy detector.", Logging.LogType.Warning, Logging.LogCaller.AeonRuntime);
+                         DetectEmotion = new Cartheur.Boagaphish.Analytics.DetectEmotion(recordingPath, "linux");
+                         Console.WriteLine("Detected emotion: " + DetectEmotion.DetectedEmotion);
++                        RecordAaeieVoiceObservation(DetectEmotion.DetectedEmotion.ToString());
+                     }
+                 }
+                 else
+@@ -703,6 +709,7 @@ namespace Cartheur.Interactive.Henry
+                     DetectEmotion = new Cartheur.Boagaphish.Analytics.DetectEmotion(recordingPath, "linux");
+                     // This output says "neutral, which could be the ideal default state.
+                     Console.WriteLine("Detected emotion: " + DetectEmotion.DetectedEmotion);
++                    RecordAaeieVoiceObservation(DetectEmotion.DetectedEmotion.ToString());
+                 }
+             }
+ 
+@@ -4186,6 +4193,29 @@ namespace Cartheur.Interactive.Henry
+             return process.ExitCode == 0;
+         }
+ 
++        private static void RecordAaeieVoiceObservation(string label)
++        {
++#if AAEIE_INTEGRATION
++            if (!ReadBooleanSetting("aaeievoiceevidence", false)) return;
++            try
++            {
++                var path = ResolveRuntimePathSetting("aaeiesessionfile", "state/aaeie-voice-session.json");
++                var session = File.Exists(path) ? Aaeie::AAEIE.EmotionSession.Load(path) : new Aaeie::AAEIE.EmotionSession();
++                session.ObserveVoice(label);
++                session.Save(path);
++                if (ReadBooleanSetting("aaeieexportbundle", false))
++                {
++                    var root = ResolveRuntimePathSetting("aaeieevidencedirectory", "artifacts/aaeie-evidence");
++                    Console.WriteLine("AAEIE evidence bundle: " + session.Export(root));
++                }
++            }
++            catch (Exception ex)
++            {
++                Logging.WriteLog("AAEIE voice evidence failed: " + ex.Message, Logging.LogType.Warning, Logging.LogCaller.AeonRuntime);
++            }
++#endif
++        }
++
+         private static string DetectEmotionWithIntegratedRuntime(string inputAudioPath)
+         {
+             var trainDirectory = ResolveVoiceEmotionTrainingDirectory();
+diff --git a/interactive-toys/Interactive.Toys.csproj b/interactive-toys/Interactive.Toys.csproj
+index 00f4a53..4801e73 100644
+--- a/interactive-toys/Interactive.Toys.csproj
++++ b/interactive-toys/Interactive.Toys.csproj
+@@ -7,6 +7,13 @@
+     <Nullable>disable</Nullable>
+   </PropertyGroup>
+ 
++  <PropertyGroup Condition="'$(AaeieProjectPath)' != ''">
++    <DefineConstants>$(DefineConstants);AAEIE_INTEGRATION</DefineConstants>
++  </PropertyGroup>
++  <ItemGroup Condition="'$(AaeieProjectPath)' != ''">
++    <ProjectReference Include="$(AaeieProjectPath)" Aliases="Aaeie" />
++  </ItemGroup>
++
+   <ItemGroup>
+     <Content Include="config\DefaultPredicates.xml">
+       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+diff --git a/interactive-toys/config/Settings.xml b/interactive-toys/config/Settings.xml
+index a893abf..3f02e70 100644
+--- a/interactive-toys/config/Settings.xml
++++ b/interactive-toys/config/Settings.xml
+@@ -166,6 +166,10 @@
+   <item name="detectuseremotion" value="false"/>  <!-- Enable the emotional detection starting point -->
+   <item name="voiceemotionruntimeused" value="true"/> <!--Use integrated classifier runtime from cartheur-presents/Emotion with fallback to legacy detector on failure.-->
+   <item name="voiceemotiontraindirectory" value="../datamodels/datasets"/> <!--Relative to repo root or absolute path to WAV training set.-->
++  <item name="aaeievoiceevidence" value="false"/> <!--Opt in to recording voice labels when built with AaeieProjectPath.-->
++  <item name="aaeiesessionfile" value="state/aaeie-voice-session.json"/>
++  <item name="aaeieexportbundle" value="false"/> <!--Export a snapshot after each recorded label.-->
++  <item name="aaeieevidencedirectory" value="artifacts/aaeie-evidence"/>
+   <item name="emotionallearningused" value="false"/> <!--Enable online emotional adaptation loop. Requires emotionused=true.-->
+   <item name="emotionallearningepsilon" value="0.18"/> <!--Exploration rate for emotional policy action selection.-->
+   <item name="emotionallearningalpha" value="0.35"/> <!--Learning rate for emotional policy updates.-->
+diff --git a/interactive-toys/config/Settings.Production.xml b/interactive-toys/config/Settings.Production.xml
+index b32e0ca..559ef02 100644
+--- a/interactive-toys/config/Settings.Production.xml
++++ b/interactive-toys/config/Settings.Production.xml
+@@ -164,6 +164,10 @@
+   <item name="detectuseremotion" value="false"/>  <!-- Enable the emotional detection starting point -->
+   <item name="voiceemotionruntimeused" value="true"/> <!--Use integrated classifier runtime from cartheur-presents/Emotion with fallback to legacy detector on failure.-->
+   <item name="voiceemotiontraindirectory" value="../datamodels/datasets"/> <!--Relative to repo root or absolute path to WAV training set.-->
++  <item name="aaeievoiceevidence" value="false"/> <!--Opt in to recording voice labels when built with AaeieProjectPath.-->
++  <item name="aaeiesessionfile" value="state/aaeie-voice-session.json"/>
++  <item name="aaeieexportbundle" value="false"/> <!--Export a snapshot after each recorded label.-->
++  <item name="aaeieevidencedirectory" value="artifacts/aaeie-evidence"/>
+   <item name="emotionallearningused" value="false"/> <!--Enable online emotional adaptation loop. Requires emotionused=true.-->
+   <item name="emotionallearningepsilon" value="0.18"/> <!--Exploration rate for emotional policy action selection.-->
+   <item name="emotionallearningalpha" value="0.35"/> <!--Learning rate for emotional policy updates.-->
+diff --git a/interactive-toys/config/Settings.Lab.xml b/interactive-toys/config/Settings.Lab.xml
+index ee2f814..6508a0b 100644
+--- a/interactive-toys/config/Settings.Lab.xml
++++ b/interactive-toys/config/Settings.Lab.xml
+@@ -164,6 +164,10 @@
+   <item name="detectuseremotion" value="false"/>  <!-- Enable the emotional detection starting point -->
+   <item name="voiceemotionruntimeused" value="true"/> <!--Use integrated classifier runtime from cartheur-presents/Emotion with fallback to legacy detector on failure.-->
+   <item name="voiceemotiontraindirectory" value="../datamodels/datasets"/> <!--Relative to repo root or absolute path to WAV training set.-->
++  <item name="aaeievoiceevidence" value="false"/> <!--Opt in to recording voice labels when built with AaeieProjectPath.-->
++  <item name="aaeiesessionfile" value="state/aaeie-voice-session.json"/>
++  <item name="aaeieexportbundle" value="false"/> <!--Export a snapshot after each recorded label.-->
++  <item name="aaeieevidencedirectory" value="artifacts/aaeie-evidence"/>
+   <item name="emotionallearningused" value="false"/> <!--Enable online emotional adaptation loop. Requires emotionused=true.-->
+   <item name="emotionallearningepsilon" value="0.18"/> <!--Exploration rate for emotional policy action selection.-->
+   <item name="emotionallearningalpha" value="0.35"/> <!--Learning rate for emotional policy updates.-->

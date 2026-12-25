@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2018-2026 Cartheur Research B.V.
+# SPDX-License-Identifier: GPL-3.0-only
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

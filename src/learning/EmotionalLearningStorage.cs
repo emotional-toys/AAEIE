@@ -1,6 +1,6 @@
-//
-// This autonomous intelligent system software is the property of Cartheur Research B.V. Copyright 2018 - 2026, all rights reserved.
-//
+// Copyright (c) 2018-2026 Cartheur Research B.V.
+// SPDX-License-Identifier: GPL-3.0-only
+
 using System;
 using System.IO;
 using System.Text;

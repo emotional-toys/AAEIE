@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2018-2026 Cartheur Research B.V.
+     SPDX-License-Identifier: GPL-3.0-only -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -8,5 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="../src/AAEIE.csproj" />
     <ProjectReference Include="../voice-cli/VoiceDetector.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../viewer/EmotionEvidence.Viewer.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../evaluation/VoiceEvaluation.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

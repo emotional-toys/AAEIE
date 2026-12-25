@@ -1,3 +1,6 @@
+// Copyright (c) 2018-2026 Cartheur Research B.V.
+// SPDX-License-Identifier: GPL-3.0-only
+
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -181,11 +184,12 @@ internal static class Program
             return summary;
         }
 
-        summary.Turns = lines.Length - 1;
         var rewardSum = 0.0;
         var confidenceSum = 0.0;
         var engagementSum = 0.0;
         var rewardCount = 0;
+        var confidenceCount = 0;
+        var engagementCount = 0;
 
         for (var i = 1; i < lines.Length; i++)
         {
@@ -201,13 +205,21 @@ internal static class Program
                 continue;
             }
 
+            summary.Turns++;
+            summary.Records.Add(new TimelineRecord(parts[0], parts[1], parts.Count > 8 && !string.IsNullOrWhiteSpace(parts[8]) ? parts[8] : "unknown (legacy)",
+                string.IsNullOrWhiteSpace(parts[2]) ? "unavailable" : parts[2], parts[4],
+                string.IsNullOrWhiteSpace(parts[5]) ? "not applied" : parts[5],
+                parts.Count > 9 ? (parts[9].Equals("true", StringComparison.OrdinalIgnoreCase) ? "yes" : "no") : "unknown (legacy)"));
+
             if (double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var confidence))
             {
                 confidenceSum += confidence;
+                confidenceCount++;
             }
             if (double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var engagement))
             {
                 engagementSum += engagement;
+                engagementCount++;
             }
             if (double.TryParse(parts[5], NumberStyles.Float, CultureInfo.InvariantCulture, out var reward))
             {
@@ -216,10 +228,9 @@ internal static class Program
             }
         }
 
-        var denominator = Math.Max(1, summary.Turns);
-        summary.AverageConfidence = confidenceSum / denominator;
-        summary.AverageEngagement = engagementSum / denominator;
-        summary.AverageReward = rewardCount > 0 ? rewardSum / rewardCount : 0.0;
+        summary.AverageConfidence = confidenceCount > 0 ? confidenceSum / confidenceCount : null;
+        summary.AverageEngagement = engagementCount > 0 ? engagementSum / engagementCount : null;
+        summary.AverageReward = rewardCount > 0 ? rewardSum / rewardCount : null;
         return summary;
     }
 
@@ -282,15 +293,22 @@ internal static class Program
         builder.AppendLine("<div class=\"chip\">Personality: " + Html(evidence.Personality) + "</div>");
         builder.AppendLine("<div class=\"chip\">Episodes: " + evidence.Episodes + "</div>");
         builder.AppendLine("<div class=\"chip\">Last Action: " + Html(evidence.LastAction) + "</div>");
-        builder.AppendLine("<div class=\"chip\">Last Reward: " + evidence.LastReward.ToString("0.000", CultureInfo.InvariantCulture) + "</div>");
+        builder.AppendLine("<div class=\"chip\">Last Reward: " + (evidence.Episodes > 0 ? evidence.LastReward.ToString("0.000", CultureInfo.InvariantCulture) : "not applied") + "</div>");
         builder.AppendLine("<div class=\"chip\">Turns: " + turns.Turns + "</div>");
         builder.AppendLine("</div></div>");
 
         builder.AppendLine("<div class=\"panel\"><h2>Averages</h2><div class=\"row\">");
-        builder.AppendLine("<div class=\"chip\">Confidence: " + turns.AverageConfidence.ToString("0.000", CultureInfo.InvariantCulture) + "</div>");
-        builder.AppendLine("<div class=\"chip\">Engagement: " + turns.AverageEngagement.ToString("0.000", CultureInfo.InvariantCulture) + "</div>");
-        builder.AppendLine("<div class=\"chip\">Reward: " + turns.AverageReward.ToString("0.000", CultureInfo.InvariantCulture) + "</div>");
+        builder.AppendLine("<div class=\"chip\">Confidence: " + FormatAverage(turns.AverageConfidence) + "</div>");
+        builder.AppendLine("<div class=\"chip\">Engagement: " + FormatAverage(turns.AverageEngagement) + "</div>");
+        builder.AppendLine("<div class=\"chip\">Reward: " + FormatAverage(turns.AverageReward) + "</div>");
         builder.AppendLine("</div></div>");
+
+        builder.AppendLine("<div class=\"panel\"><h2>Observation timeline</h2><p>Labels are estimates; suggested actions do not establish an effect on later observations. Rewards on a row refer to the preceding confirmed action.</p><table><thead><tr><th>Time (UTC)</th><th>Source</th><th>Label</th><th>Confidence</th><th>Suggested action</th><th>Action applied</th><th>Reward applied</th></tr></thead><tbody>");
+        foreach (var turn in turns.Records)
+        {
+            builder.AppendLine("<tr><td>" + Html(turn.Timestamp) + "</td><td>" + Html(turn.Source) + "</td><td>" + Html(turn.Emotion) + "</td><td>" + Html(turn.Confidence) + "</td><td>" + Html(turn.Action) + "</td><td>" + Html(turn.ActionApplied) + "</td><td>" + Html(turn.Reward) + "</td></tr>");
+        }
+        builder.AppendLine("</tbody></table></div>");
 
         builder.AppendLine("<div class=\"panel\"><h2>Emotion Counts</h2><div class=\"row\">");
         foreach (var kv in evidence.EmotionCounts.OrderBy(k => k.Key))
@@ -358,6 +376,8 @@ internal static class Program
             .Replace("'", "&#39;", StringComparison.Ordinal);
     }
 
+    private static string FormatAverage(double? value) => value.HasValue ? value.Value.ToString("0.000", CultureInfo.InvariantCulture) : "unavailable";
+
     private sealed class EvidenceSummary
     {
         public string UserName { get; set; } = string.Empty;
@@ -372,10 +392,13 @@ internal static class Program
     private sealed class TurnsSummary
     {
         public int Turns { get; set; }
-        public double AverageConfidence { get; set; }
-        public double AverageEngagement { get; set; }
-        public double AverageReward { get; set; }
+        public double? AverageConfidence { get; set; }
+        public double? AverageEngagement { get; set; }
+        public double? AverageReward { get; set; }
+        public List<TimelineRecord> Records { get; } = new();
     }
+
+    private sealed record TimelineRecord(string Timestamp, string Emotion, string Source, string Confidence, string Action, string Reward, string ActionApplied);
 
     private sealed class ManifestVerification
     {
